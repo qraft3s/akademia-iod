@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Akademia IOD</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#172033;--muted:#667085;--line:#e5e9f0;--blue:#193b70;--blue2:#28569a;--green:#16794b;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+button,input{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:11px 15px;background:var(--blue);color:white;font-weight:650}button.secondary{background:#edf1f7;color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}
+header{height:68px;background:#10294d;color:white;display:flex;align-items:center;justify-content:space-between;padding:0 max(20px,calc((100vw - 1200px)/2));gap:16px}
+.brand{font-weight:800;letter-spacing:.04em}.brand small{display:block;font-size:10px;opacity:.7;letter-spacing:.16em}
+.wrap{max-width:1200px;margin:26px auto;padding:0 20px}.layout{display:grid;grid-template-columns:245px 1fr;gap:22px}
+aside,.panel,.stat,.lesson,.authbox{background:var(--panel);border:1px solid var(--line);border-radius:16px}
+aside{padding:14px;height:max-content;position:sticky;top:18px}nav button{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);margin:3px 0;font-weight:550}nav button.active,nav button:hover{background:#edf2fa;color:var(--blue)}
+main{min-width:0}.hero{padding:26px;border-radius:18px;background:linear-gradient(120deg,#10294d,#28569a);color:white;margin-bottom:18px}.hero h1{margin:0 0 6px;font-size:28px}.hero p{margin:0;color:#d9e5f7}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}.stat{padding:16px}.stat b{font-size:25px;display:block}.muted{color:var(--muted)}.panel{padding:20px;margin-bottom:16px}.section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 14px}.section-title h2{margin:0;font-size:19px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid var(--line);border-radius:13px;padding:16px;background:white}.card h3{margin:4px 0 6px;font-size:16px}.tag{font-size:11px;color:var(--blue);background:#edf2fa;border-radius:99px;padding:4px 8px;display:inline-block}
+.progress{height:8px;background:#e9edf3;border-radius:99px;overflow:hidden}.progress span{height:100%;display:block;background:#26845a;width:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.lesson{padding:16px;margin:10px 0}.lesson p{margin:5px 0;color:var(--muted)}.answer{display:block;width:100%;text-align:left;margin:8px 0;background:#f3f5f8;color:var(--ink);border:1px solid var(--line);font-weight:500}.answer.selected{border-color:var(--blue);background:#eaf0fa}.feedback{padding:12px;border-radius:10px;background:#f0f7f3;margin-top:12px}.field{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;margin:6px 0 12px}.authbox{max-width:430px;margin:7vh auto;padding:26px}.hidden{display:none!important}.small{font-size:12px}.danger{color:var(--red)}.success{color:var(--green)}footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
+@media(max-width:800px){.layout{grid-template-columns:1fr}aside{position:static}.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}header{padding:0 16px}.wrap{padding:0 14px;margin:16px auto} .hero h1{font-size:23px}}
+</style></head>
+<body>
+<header><div class="brand">AKADEMIA IOD<small>RODO • PRAKTYKA • EGZAMINY</small></div><div id="topUser" class="small">Tryb konfiguracji</div></header>
+<div id="authView" class="authbox">
+<h1 style="margin-top:0">Twoja Akademia IOD</h1><p class="muted">Zaloguj się lub utwórz konto, aby synchronizować postępy między urządzeniami.</p>
+<div id="setupNotice" class="feedback">Najpierw skonfiguruj Supabase zgodnie z instrukcją w pliku README.</div>
+<label>Adres e-mail</label><input id="email" class="field" type="email" placeholder="adres@email.pl">
+<label>Hasło</label><input id="password" class="field" type="password" placeholder="Minimum 8 znaków">
+<div class="row"><button id="loginBtn">Zaloguj</button><button id="signupBtn" class="secondary">Utwórz konto</button></div>
+<p id="authMsg" class="small muted"></p>
+</div>
+<div id="appView" class="wrap hidden">
+<div class="layout"><aside><div class="muted small" style="padding:8px">NAWIGACJA</div><nav id="nav">
+<button class="active" data-page="dashboard">▦ Pulpit</button><button data-page="courses">▤ Program nauki</button><button data-page="tests">✓ Testy</button><button data-page="cases">⚖ Kazusy praktyczne</button><button data-page="library">§ Baza wiedzy</button><button data-page="progress">◴ Mój postęp</button>
+</nav><hr style="border:0;border-top:1px solid var(--line);margin:12px 0"><button class="secondary" id="logoutBtn" style="width:100%">Wyloguj</button></aside>
+<main id="content"></main></div></div>
+<footer>Akademia IOD • Materiał edukacyjny. Nie zastępuje analizy prawnej konkretnego przypadku.</footer>
+<script>
+const SUPABASE_URL = "WSTAW_SUPABASE_PROJECT_URL";
+const SUPABASE_ANON_KEY = "WSTAW_SUPABASE_ANON_KEY";
+const configured = SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("WSTAW_") && !SUPABASE_ANON_KEY.includes("WSTAW_");
+let sb=null,user=null,page="dashboard",selected={},testFeedback={};
+const courses=[
+{title:"Fundamenty RODO",desc:"Pojęcia, zasady, podstawy prawne i zakres stosowania.",lessons:[
+["RODO – zakres i cele","RODO to rozporządzenie (UE) 2016/679. Stosuje się je od 25 maja 2018 r. Reguluje ochronę osób fizycznych w związku z przetwarzaniem danych osobowych oraz swobodny przepływ takich danych."],
+["Podstawowe definicje – art. 4","Dane osobowe to informacje o zidentyfikowanej lub możliwej do zidentyfikowania osobie fizycznej. Administrator ustala cele i sposoby przetwarzania. Procesor przetwarza dane w imieniu administratora."],
+["Zasady przetwarzania – art. 5","Dane muszą być przetwarzane zgodnie z prawem, rzetelnie i przejrzyście; w konkretnych celach; adekwatnie; prawidłowo; z ograniczeniem przechowywania; z zapewnieniem integralności i poufności. Administrator wykazuje zgodność."],
+["Podstawy prawne – art. 6","Przetwarzanie zwykłych danych wymaga jednej z podstaw: zgody, niezbędności do umowy, obowiązku prawnego, ochrony żywotnych interesów, zadania publicznego lub prawnie uzasadnionego interesu (z uwzględnieniem ograniczeń)."],
+["Szczególne kategorie – art. 9 i dane z art. 10","Art. 9 obejmuje m.in. dane o zdrowiu, pochodzeniu rasowym lub etnicznym, poglądach politycznych, przekonaniach religijnych, przynależności związkowej, genetyczne i biometryczne używane do identyfikacji. Art. 10 dotyczy danych o wyrokach skazujących i naruszeniach prawa."]
+]},
+{title:"Ustawa o ochronie danych osobowych",desc:"Polskie przepisy, Prezes UODO, postępowania i kontrole.",lessons:[
+["Ustawa z 10 maja 2018 r.","Ustawa uzupełnia RODO w obszarach pozostawionych prawu krajowemu, określa m.in. ramy działania Prezesa UODO i postępowań w sprawach ochrony danych."],
+["Prezes UODO","Prezes Urzędu Ochrony Danych Osobowych jest organem nadzorczym w Polsce. Do jego kompetencji należą m.in. monitorowanie i egzekwowanie stosowania RODO oraz prowadzenie postępowań."],
+["Kontrole i postępowania","IOD powinien znać uprawnienia organu nadzorczego, zasady współpracy i sposób przygotowania organizacji na kontrolę."]
+]},
+{title:"Obowiązki administratora",desc:"Przejrzystość, prawa osób, powierzenie i rozliczalność.",lessons:[
+["Obowiązek informacyjny – art. 13–14","Osobie należy przekazać wymagane informacje o przetwarzaniu. Art. 13 dotyczy danych pozyskanych od osoby, a art. 14 danych pozyskanych z innych źródeł."],
+["Prawa osób – art. 15–22","Obejmują m.in. dostęp, sprostowanie, usunięcie, ograniczenie, przenoszenie, sprzeciw i ochronę przed określonymi decyzjami opartymi wyłącznie na zautomatyzowanym przetwarzaniu."],
+["Powierzenie – art. 28","Korzystanie z procesora wymaga umowy lub innego instrumentu prawnego określającego m.in. przedmiot, czas, cel, rodzaj danych i obowiązki stron."]
+]},
+{title:"Praktyka IOD i audyty",desc:"Status IOD, ryzyko, DPIA, naruszenia i współpraca.",lessons:[
+["Wyznaczenie IOD – art. 37","IOD jest obowiązkowy m.in. dla organów i podmiotów publicznych (z wyjątkiem sądów w zakresie sprawowania wymiaru sprawiedliwości), a także w określonych przypadkach monitorowania lub przetwarzania szczególnych kategorii danych na dużą skalę."],
+["Status IOD – art. 38","Administrator i procesor zapewniają IOD zasoby, dostęp do danych i operacji oraz niezależność. IOD nie otrzymuje instrukcji dotyczących wykonywania zadań i podlega bezpośrednio najwyższemu kierownictwu."],
+["Zadania IOD – art. 39","IOD informuje i doradza, monitoruje przestrzeganie RODO, prowadzi działania zwiększające świadomość i audyty, doradza w DPIA oraz współpracuje z organem nadzorczym."],
+["Naruszenia – art. 33–34","Administrator zgłasza naruszenie organowi nadzorczemu, jeśli jest to wymagane, bez zbędnej zwłoki i w miarę możliwości w ciągu 72 godzin od stwierdzenia. Przy wysokim ryzyku informuje osoby, których dane dotyczą, z wyjątkami przewidzianymi w RODO."]
+]},
+{title:"Dokumentacja i procedury",desc:"Rejestry, polityki, upoważnienia i raporty.",lessons:[
+["Rejestr czynności – art. 30","Administrator prowadzi rejestr czynności przetwarzania, a procesor rejestr kategorii czynności, z uwzględnieniem wyjątków przewidzianych w przepisie."],
+["Ocena skutków – art. 35","DPIA jest wymagana, gdy rodzaj przetwarzania, w szczególności z użyciem nowych technologii, może powodować wysokie ryzyko naruszenia praw lub wolności osób."],
+["Audyt i plan działań","Audyt powinien mieć określony zakres, kryteria, dowody, ustalenia, ocenę ryzyka, zalecenia, właścicieli działań i terminy."]
+]},
+{title:"Egzamin i przygotowanie zawodowe",desc:"Kazusy, symulacje audytów i przygotowanie do rekrutacji.",lessons:[
+["IOD w urzędzie miasta","Przeanalizuj obieg dokumentów, dostęp do systemów, publikację BIP, obsługę wniosków mieszkańców, retencję i umowy z dostawcami."],
+["IOD w przedsiębiorstwie","Przeanalizuj CRM, sklep internetowy, marketing, HR, dostawców IT, monitoring i obsługę praw osób."],
+["Rozmowa kwalifikacyjna","Przygotuj przykłady audytu, analizy ryzyka, obsługi naruszenia, doradztwa i komunikacji z kierownictwem."]
+]}
+];
+const tests=[
+{title:"Podstawy RODO",questions:[
+["Kto ustala cele i sposoby przetwarzania?",["IOD","Administrator","Procesor"],1,"Administrator – art. 4 pkt 7 RODO."],
+["Który artykuł zawiera zasady przetwarzania?",["Art. 5","Art. 37","Art. 39"],0,"Art. 5 określa zasady przetwarzania."],
+["Od kiedy RODO jest stosowane?",["2016","25 maja 2018","2020"],1,"RODO stosuje się od 25 maja 2018 r."],
+["Który przepis określa zadania IOD?",["Art. 6","Art. 38","Art. 39"],2,"Zadania IOD określa art. 39."]
+]},
+{title:"IOD i naruszenia",questions:[
+["Kto odpowiada za decyzję o zgłoszeniu naruszenia do UODO?",["Administrator","IOD zawsze samodzielnie","Pracownik IT"],0,"Obowiązek spoczywa na administratorze. IOD doradza i monitoruje."],
+["Jaki jest zasadniczy termin zgłoszenia naruszenia?",["24 godziny","72 godziny od stwierdzenia","30 dni"],1,"Art. 33 RODO: bez zbędnej zwłoki, w miarę możliwości nie później niż 72 godziny."],
+["Czy każde naruszenie trzeba zgłosić UODO?",["Tak, bez wyjątku","Nie, jeśli mało prawdopodobne jest ryzyko","Tylko za zgodą IOD"],1,"Zgłoszenie nie jest wymagane, gdy jest mało prawdopodobne, by naruszenie skutkowało ryzykiem naruszenia praw lub wolności."],
+["Kiedy zawiadamia się osoby, których dane dotyczą?",["Przy wysokim ryzyku, z wyjątkami z art. 34","Zawsze","Nigdy"],0,"Art. 34 przewiduje zawiadomienie przy wysokim ryzyku, z określonymi wyjątkami."]
+]}
+];
+const cases=[
+{title:"Błędny adresat e-mail w urzędzie",desc:"Pracownik urzędu wysłał zestawienie mieszkańców zawierające imię, nazwisko, adres, zaległość i PESEL do niewłaściwego odbiorcy.",tasks:["Czy doszło do naruszenia ochrony danych?","Kto odpowiada za decyzję o zgłoszeniu naruszenia do Prezesa UODO?","Jaki jest zasadniczy termin zgłoszenia?","Jakie działania powinien podjąć IOD?"],guide:"Tak. To naruszenie poufności. Administrator ocenia ryzyko i decyduje o zgłoszeniu. Zgłoszenie do UODO następuje bez zbędnej zwłoki, w miarę możliwości w ciągu 72 godzin od stwierdzenia. IOD doradza, pomaga ocenić ryzyko i monitoruje działania. Należy też udokumentować naruszenie."},
+{title:"Publikacja danych w BIP",desc:"W projekcie uchwały opublikowanym w BIP znalazł się skan pisma mieszkańca z adresem, numerem telefonu i podpisem.",tasks:["Jakie dane ujawniono?","Czy publikacja ma podstawę prawną i czy zakres jest niezbędny?","Co powinien zalecić IOD?"],guide:"Trzeba ustalić podstawę publikacji i zakres obowiązku jawności, ograniczyć dane do niezbędnych oraz rozważyć niezwłoczne usunięcie lub anonimizację nadmiarowych danych. IOD doradza i monitoruje; decyzję podejmuje administrator."},
+{title:"Monitoring wizyjny pracowników",desc:"Urząd planuje montaż kamer obejmujących stanowiska pracy i pomieszczenia socjalne.",tasks:["Jakie przepisy i zasady trzeba przeanalizować?","Czy można objąć monitoringiem pomieszczenia socjalne?","Jakie obowiązki informacyjne należy spełnić?"],guide:"Należy zbadać m.in. art. 5, 6, 13, 24 i 35 RODO oraz art. 22² Kodeksu pracy. Monitoring pomieszczeń socjalnych jest dopuszczalny tylko w ustawowo określonych warunkach i z poszanowaniem godności i dóbr osobistych. Trzeba spełnić obowiązki informacyjne i ograniczyć zakres monitoringu."}
+];
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function getProgress(){if(!user)return {lessons:[],scores:[]};let {data,error}=await sb.from("user_progress").select("*").eq("user_id",user.id);if(error)throw error;return {lessons:data.filter(x=>x.item_type==="lesson"),scores:data.filter(x=>x.item_type==="test")}}
+async function saveProgress(type,id,extra={}){const row={user_id:user.id,item_type:type,item_id:id,completed:true,score:extra.score??null,updated_at:new Date().toISOString()};const {error}=await sb.from("user_progress").upsert(row,{onConflict:"user_id,item_type,item_id"});if(error)alert("Nie udało się zapisać postępu: "+error.message)}
+async function render(){if(!user)return;let p=await getProgress();let done=p.lessons.length,total=courses.reduce((a,c)=>a+c.lessons.length,0),pct=Math.round(done/total*100);let c=document.getElementById("content");
+if(page==="dashboard"){c.innerHTML=`<div class="hero"><h1>Witaj w Akademii IOD</h1><p>Systematyczna nauka prawa ochrony danych i praktyki inspektora.</p></div><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Ukończenie programu</span></div><div class="stat"><b>${done}/${total}</b><span class="muted small">Ukończone lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Zapisane testy</span></div><div class="stat"><b>60 min</b><span class="muted small">Dzienny cel nauki</span></div></div><div class="panel"><div class="section-title"><h2>Kontynuuj naukę</h2><button onclick="go('courses')">Otwórz program</button></div><div class="progress"><span style="width:${pct}%"></span></div><p class="muted small">${done} z ${total} lekcji zaliczonych.</p></div><div class="panel"><h2>Twoja ścieżka</h2><div class="grid">${courses.map((x,i)=>`<div class="card"><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p class="muted small">${esc(x.desc)}</p></div>`).join("")}</div></div>`}
+if(page==="courses"){c.innerHTML=`<div class="panel"><h2>Program nauki</h2><p class="muted">Każda lekcja zawiera materiał, podstawę prawną i przycisk zaliczenia. Postęp jest zapisywany na koncie.</p>${courses.map((x,i)=>`<div class="lesson"><div class="row"><div><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p></div><b>${x.lessons.filter((l,j)=>p.lessons.some(z=>z.item_id===`c${i}l${j}`)).length}/${x.lessons.length}</b></div>${x.lessons.map((l,j)=>{let id=`c${i}l${j}`,is=p.lessons.some(z=>z.item_id===id);return `<div class="row" style="padding:9px 0;border-top:1px solid var(--line)"><div><b>${esc(l[0])}</b><div class="small muted">${is?"Ukończono":"Do nauki"}</div></div><button class="${is?"secondary":""}" onclick="openLesson(${i},${j})">${is?"Otwórz ponownie":"Rozpocznij"}</button></div>`}).join("")}</div>`).join("")}</div>`}
+if(page==="tests"){c.innerHTML=`<div class="panel"><h2>Testy wiedzy</h2><p class="muted">Wybierz test. Wynik zapisze się na Twoim koncie.</p>${tests.map((t,i)=>`<div class="lesson row"><div><h3>${esc(t.title)}</h3><p>${t.questions.length} pytań • jednokrotny wybór</p></div><button onclick="runTest(${i})">Rozwiąż test</button></div>`).join("")}</div>`}
+if(page==="cases"){c.innerHTML=`<div class="panel"><h2>Kazusy praktyczne</h2><p class="muted">Przypadki z administracji publicznej i przedsiębiorstw. Analizuj fakty, przepisy, ryzyko i zalecenia IOD.</p>${cases.map((x,i)=>`<div class="lesson"><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p><button onclick="openCase(${i})">Analizuj kazus</button></div>`).join("")}</div>`}
+if(page==="library"){c.innerHTML=`<div class="panel"><h2>Baza wiedzy – mapa przepisów</h2><div class="grid">${[["Art. 4","Definicje"],["Art. 5","Zasady przetwarzania"],["Art. 6","Podstawy prawne"],["Art. 9–10","Szczególne kategorie i dane o wyrokach"],["Art. 13–14","Obowiązek informacyjny"],["Art. 15–22","Prawa osób"],["Art. 24–25","Odpowiedzialność i privacy by design"],["Art. 28","Podmiot przetwarzający"],["Art. 30","Rejestry"],["Art. 32","Bezpieczeństwo"],["Art. 33–34","Naruszenia"],["Art. 35","DPIA"],["Art. 37–39","IOD"]].map(x=>`<div class="card"><span class="tag">${x[0]}</span><h3>${x[1]}</h3></div>`).join("")}</div><p class="muted small">Podstawą nauki jest aktualny tekst RODO i polskich przepisów. Przed wykorzystaniem zawodowym weryfikuj aktualne brzmienie aktów prawnych.</p></div>`}
+if(page==="progress"){let testsHtml=p.scores.map(x=>`<div class="row lesson"><span>${esc(x.item_id)}</span><b>${x.score??"—"}%</b></div>`).join("");c.innerHTML=`<div class="panel"><h2>Mój postęp</h2><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Program</span></div><div class="stat"><b>${done}</b><span class="muted small">Lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Testy</span></div><div class="stat"><b>${total-done}</b><span class="muted small">Pozostałe lekcje</span></div></div><div class="progress"><span style="width:${pct}%"></span></div><h3 style="margin-top:22px">Zaliczone lekcje</h3>${p.lessons.map(x=>`<div class="lesson">${esc(x.item_id)} <span class="success">✓ Ukończono</span></div>`).join("")||'<p class="muted">Nie zaliczono jeszcze żadnej lekcji.</p>'}<h3>Wyniki testów</h3>${testsHtml||'<p class="muted">Brak zapisanych wyników.</p>'}</div>`}
+}
+window.go=async p=>{page=p;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===p));await render()};
+window.openLesson=async(i,j)=>{let l=courses[i].lessons[j],id=`c${i}l${j}`;let c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('courses')">← Program nauki</button><span class="tag">ETAP ${i+1} • LEKCJA ${j+1}</span><h2>${esc(l[0])}</h2><p style="white-space:pre-line">${esc(l[1])}</p><div class="feedback"><b>Do zapamiętania</b><p>Umiejętność zastosowania przepisu w praktyce jest ważniejsza niż samo zapamiętanie numeru artykułu.</p></div><button style="margin-top:16px" onclick="completeLesson('${id}')">Oznacz jako ukończoną</button></div>`};
+window.completeLesson=async id=>{await saveProgress("lesson",id);await go("courses")};
+window.runTest=async i=>{let t=tests[i],answers={};let c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('tests')">← Testy</button><h2>${esc(t.title)}</h2><form id="quiz">${t.questions.map((q,j)=>`<div class="lesson"><b>${j+1}. ${esc(q[0])}</b>${q[1].map((a,k)=>`<label class="answer"><input type="radio" name="q${j}" value="${k}"> ${esc(a)}</label>`).join("")}</div>`).join("")}<button type="submit">Zakończ i sprawdź</button></form></div>`;document.getElementById("quiz").onsubmit=async e=>{e.preventDefault();let score=0,details=t.questions.map((q,j)=>{let v=Number(new FormData(e.target).get("q"+j));let ok=v===q[2];if(ok)score++;return `<div class="lesson"><b>${j+1}. ${ok?"Poprawnie":"Niepoprawnie"}</b><p>${esc(q[3])}</p></div>`});let pct=Math.round(score/t.questions.length*100);await saveProgress("test","test"+i,{score:pct});c.innerHTML=`<div class="panel"><h2>Wynik: ${score}/${t.questions.length} (${pct}%)</h2>${details.join("")}<button onclick="go('tests')">Wróć do testów</button></div>`}}
+window.openCase=i=>{let x=cases[i],c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('cases')">← Kazusy</button><h2>${esc(x.title)}</h2><p>${esc(x.desc)}</p><h3>Przeanalizuj</h3><ol>${x.tasks.map(t=>`<li style="margin:10px 0">${esc(t)}</li>`).join("")}</ol><label><b>Twoja analiza</b></label><textarea id="caseAnswer" class="field" rows="7" placeholder="Opisz kwalifikację prawną, działania administratora i rolę IOD..."></textarea><details><summary>Modelowe omówienie</summary><p>${esc(x.guide)}</p></details><button onclick="saveCase(${i})">Zapisz analizę lokalnie</button><p class="small muted">Analiza kazusu w tej wersji MVP jest zapisywana w przeglądarce na tym urządzeniu.</p></div>`};
+window.saveCase=i=>{localStorage.setItem("iod_case_"+i,document.getElementById("caseAnswer").value);alert("Analiza zapisana w tej przeglądarce.")};
+async function init(){if(!configured){document.getElementById("setupNotice").textContent="Aplikacja wymaga konfiguracji Supabase. Otwórz README i wykonaj kroki wdrożenia.";document.getElementById("loginBtn").disabled=true;document.getElementById("signupBtn").disabled=true;return}
+sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);let {data}=await sb.auth.getSession();if(data.session){user=data.session.user;showApp()}sb.auth.onAuthStateChange((_e,s)=>{user=s?.user||null;if(user)showApp();else showAuth()})}
+function showAuth(){document.getElementById("authView").classList.remove("hidden");document.getElementById("appView").classList.add("hidden");document.getElementById("topUser").textContent="Logowanie"}
+async function showApp(){document.getElementById("authView").classList.add("hidden");document.getElementById("appView").classList.remove("hidden");document.getElementById("topUser").textContent=user.email;await go("dashboard")}
+document.getElementById("loginBtn").onclick=async()=>{let {error}=await sb.auth.signInWithPassword({email:email.value,password:password.value});authMsg.textContent=error?.message||"Zalogowano."};
+document.getElementById("signupBtn").onclick=async()=>{let {error}=await sb.auth.signUp({email:email.value,password:password.value});authMsg.textContent=error?.message||"Konto utworzone. Jeśli wymagane, potwierdź adres e-mail."};
+document.getElementById("logoutBtn").onclick=async()=>{await sb.auth.signOut();showAuth()};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.page));init();
+</script></body></html>
