@@ -96,11 +96,26 @@ const cases=[
 {title:"Monitoring wizyjny pracowników",desc:"Urząd planuje montaż kamer obejmujących stanowiska pracy i pomieszczenia socjalne.",tasks:["Jakie przepisy i zasady trzeba przeanalizować?","Czy można objąć monitoringiem pomieszczenia socjalne?","Jakie obowiązki informacyjne należy spełnić?"],guide:"Należy zbadać m.in. art. 5, 6, 13, 24 i 35 RODO oraz art. 22² Kodeksu pracy. Monitoring pomieszczeń socjalnych jest dopuszczalny tylko w ustawowo określonych warunkach i z poszanowaniem godności i dóbr osobistych. Trzeba spełnić obowiązki informacyjne i ograniczyć zakres monitoringu."}
 ];
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function getProgress(){if(!user)return {lessons:[],scores:[]};let {data,error}=await sb.from("user_progress").select("*").eq("user_id",user.id);if(error)throw error;return {lessons:data.filter(x=>x.item_type==="lesson"),scores:data.filter(x=>x.item_type==="test")}}
-async function saveProgress(type,id,extra={}){const row={user_id:user.id,item_type:type,item_id:id,completed:true,score:extra.score??null,updated_at:new Date().toISOString()};const {error}=await sb.from("user_progress").upsert(row,{onConflict:"user_id,item_type,item_id"});if(error)alert("Nie udało się zapisać postępu: "+error.message)}
+function readLocalProgress(){
+  try { return JSON.parse(localStorage.getItem("akademia_iod_progress") || '{"lessons":[],"scores":[]}'); }
+  catch(e) { return {lessons:[],scores:[]}; }
+}
+async function getProgress(){
+  const p = readLocalProgress();
+  return {lessons:p.lessons || [], scores:p.scores || []};
+}
+async function saveProgress(type,id,extra={}){
+  const p = readLocalProgress();
+  const list = type==="lesson" ? p.lessons : p.scores;
+  const row = {item_id:id, item_type:type, completed:true, score:extra.score??null, updated_at:new Date().toISOString()};
+  const idx = list.findIndex(x=>x.item_id===id);
+  if(idx>=0) list[idx]=row; else list.push(row);
+  if(type==="lesson") p.lessons=list; else p.scores=list;
+  localStorage.setItem("akademia_iod_progress",JSON.stringify(p));
+}
 async function render(){if(!user)return;let p=await getProgress();let done=p.lessons.length,total=courses.reduce((a,c)=>a+c.lessons.length,0),pct=Math.round(done/total*100);let c=document.getElementById("content");
 if(page==="dashboard"){c.innerHTML=`<div class="hero"><h1>Witaj w Akademii IOD</h1><p>Systematyczna nauka prawa ochrony danych i praktyki inspektora.</p></div><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Ukończenie programu</span></div><div class="stat"><b>${done}/${total}</b><span class="muted small">Ukończone lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Zapisane testy</span></div><div class="stat"><b>60 min</b><span class="muted small">Dzienny cel nauki</span></div></div><div class="panel"><div class="section-title"><h2>Kontynuuj naukę</h2><button onclick="go('courses')">Otwórz program</button></div><div class="progress"><span style="width:${pct}%"></span></div><p class="muted small">${done} z ${total} lekcji zaliczonych.</p></div><div class="panel"><h2>Twoja ścieżka</h2><div class="grid">${courses.map((x,i)=>`<div class="card"><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p class="muted small">${esc(x.desc)}</p></div>`).join("")}</div></div>`}
-if(page==="courses"){c.innerHTML=`<div class="panel"><h2>Program nauki</h2><p class="muted">Każda lekcja zawiera materiał, podstawę prawną i przycisk zaliczenia. Postęp jest zapisywany na koncie.</p>${courses.map((x,i)=>`<div class="lesson"><div class="row"><div><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p></div><b>${x.lessons.filter((l,j)=>p.lessons.some(z=>z.item_id===`c${i}l${j}`)).length}/${x.lessons.length}</b></div>${x.lessons.map((l,j)=>{let id=`c${i}l${j}`,is=p.lessons.some(z=>z.item_id===id);return `<div class="row" style="padding:9px 0;border-top:1px solid var(--line)"><div><b>${esc(l[0])}</b><div class="small muted">${is?"Ukończono":"Do nauki"}</div></div><button class="${is?"secondary":""}" onclick="openLesson(${i},${j})">${is?"Otwórz ponownie":"Rozpocznij"}</button></div>`}).join("")}</div>`).join("")}</div>`}
+if(page==="courses"){c.innerHTML=`<div class="panel"><h2>Program nauki</h2><p class="muted">Każda lekcja zawiera materiał, podstawę prawną i przycisk zaliczenia. Postęp jest zapisywany lokalnie w tej przeglądarce.</p>${courses.map((x,i)=>`<div class="lesson"><div class="row"><div><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p></div><b>${x.lessons.filter((l,j)=>p.lessons.some(z=>z.item_id===`c${i}l${j}`)).length}/${x.lessons.length}</b></div>${x.lessons.map((l,j)=>{let id=`c${i}l${j}`,is=p.lessons.some(z=>z.item_id===id);return `<div class="row" style="padding:9px 0;border-top:1px solid var(--line)"><div><b>${esc(l[0])}</b><div class="small muted">${is?"Ukończono":"Do nauki"}</div></div><button class="${is?"secondary":""}" onclick="openLesson(${i},${j})">${is?"Otwórz ponownie":"Rozpocznij"}</button></div>`}).join("")}</div>`).join("")}</div>`}
 if(page==="tests"){c.innerHTML=`<div class="panel"><h2>Testy wiedzy</h2><p class="muted">Wybierz test. Wynik zapisze się na Twoim koncie.</p>${tests.map((t,i)=>`<div class="lesson row"><div><h3>${esc(t.title)}</h3><p>${t.questions.length} pytań • jednokrotny wybór</p></div><button onclick="runTest(${i})">Rozwiąż test</button></div>`).join("")}</div>`}
 if(page==="cases"){c.innerHTML=`<div class="panel"><h2>Kazusy praktyczne</h2><p class="muted">Przypadki z administracji publicznej i przedsiębiorstw. Analizuj fakty, przepisy, ryzyko i zalecenia IOD.</p>${cases.map((x,i)=>`<div class="lesson"><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p><button onclick="openCase(${i})">Analizuj kazus</button></div>`).join("")}</div>`}
 if(page==="library"){c.innerHTML=`<div class="panel"><h2>Baza wiedzy – mapa przepisów</h2><div class="grid">${[["Art. 4","Definicje"],["Art. 5","Zasady przetwarzania"],["Art. 6","Podstawy prawne"],["Art. 9–10","Szczególne kategorie i dane o wyrokach"],["Art. 13–14","Obowiązek informacyjny"],["Art. 15–22","Prawa osób"],["Art. 24–25","Odpowiedzialność i privacy by design"],["Art. 28","Podmiot przetwarzający"],["Art. 30","Rejestry"],["Art. 32","Bezpieczeństwo"],["Art. 33–34","Naruszenia"],["Art. 35","DPIA"],["Art. 37–39","IOD"]].map(x=>`<div class="card"><span class="tag">${x[0]}</span><h3>${x[1]}</h3></div>`).join("")}</div><p class="muted small">Podstawą nauki jest aktualny tekst RODO i polskich przepisów. Przed wykorzystaniem zawodowym weryfikuj aktualne brzmienie aktów prawnych.</p></div>`}
@@ -113,9 +128,25 @@ window.runTest=async i=>{let t=tests[i],answers={};let c=document.getElementById
 window.openCase=i=>{let x=cases[i],c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('cases')">← Kazusy</button><h2>${esc(x.title)}</h2><p>${esc(x.desc)}</p><h3>Przeanalizuj</h3><ol>${x.tasks.map(t=>`<li style="margin:10px 0">${esc(t)}</li>`).join("")}</ol><label><b>Twoja analiza</b></label><textarea id="caseAnswer" class="field" rows="7" placeholder="Opisz kwalifikację prawną, działania administratora i rolę IOD..."></textarea><details><summary>Modelowe omówienie</summary><p>${esc(x.guide)}</p></details><button onclick="saveCase(${i})">Zapisz analizę lokalnie</button><p class="small muted">Analiza kazusu w tej wersji MVP jest zapisywana w przeglądarce na tym urządzeniu.</p></div>`};
 window.saveCase=i=>{localStorage.setItem("iod_case_"+i,document.getElementById("caseAnswer").value);alert("Analiza zapisana w tej przeglądarce.")};
 async function init(){if(!configured){document.getElementById("setupNotice").textContent="Aplikacja wymaga konfiguracji Supabase. Otwórz README i wykonaj kroki wdrożenia.";document.getElementById("loginBtn").disabled=true;document.getElementById("signupBtn").disabled=true;return}
-sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);let {data}=await sb.auth.getSession();if(data.session){user=data.session.user;showApp()}sb.auth.onAuthStateChange((_e,s)=>{user=s?.user||null;if(user)showApp();else showAuth()})}
+sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+document.getElementById("setupNotice").classList.add("hidden");
+try {
+  let {data,error}=await sb.auth.getSession();
+  if(error) throw error;
+  if(data.session){user=data.session.user;await showApp();} else showAuth();
+  sb.auth.onAuthStateChange((_e,s)=>{user=s?.user||null;if(user)showApp();else showAuth()});
+} catch(e) {
+  showAuth();
+  document.getElementById("authMsg").textContent="Błąd połączenia z Supabase: "+(e.message||e);
+}}
 function showAuth(){document.getElementById("authView").classList.remove("hidden");document.getElementById("appView").classList.add("hidden");document.getElementById("topUser").textContent="Logowanie"}
-async function showApp(){document.getElementById("authView").classList.add("hidden");document.getElementById("appView").classList.remove("hidden");document.getElementById("topUser").textContent=user.email;await go("dashboard")}
+async function showApp(){
+  document.getElementById("authView").classList.add("hidden");
+  document.getElementById("appView").classList.remove("hidden");
+  document.getElementById("topUser").textContent=user.email;
+  try { await go("dashboard"); }
+  catch(e) { document.getElementById("content").innerHTML=`<div class="panel"><h2>Akademia IOD</h2><p>Nie udało się wyświetlić pulpitu: ${esc(e.message||e)}</p><button onclick="location.reload()">Odśwież</button></div>`; }
+}
 document.getElementById("loginBtn").onclick=async()=>{let {error}=await sb.auth.signInWithPassword({email:email.value,password:password.value});authMsg.textContent=error?.message||"Zalogowano."};
 document.getElementById("signupBtn").onclick=async()=>{let {error}=await sb.auth.signUp({email:email.value,password:password.value});authMsg.textContent=error?.message||"Konto utworzone. Jeśli wymagane, potwierdź adres e-mail."};
 document.getElementById("logoutBtn").onclick=async()=>{await sb.auth.signOut();showAuth()};
