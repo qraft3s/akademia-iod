@@ -97,36 +97,71 @@ const cases=[
 ];
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function readLocalProgress(){
-  try { return JSON.parse(localStorage.getItem("akademia_iod_progress") || '{"lessons":[],"scores":[]}'); }
-  catch(e) { return {lessons:[],scores:[]}; }
+  try{return JSON.parse(localStorage.getItem("akademia_iod_progress")||'{"lessons":[],"scores":[]}');}
+  catch(e){return {lessons:[],scores:[]};}
+}
+function writeLocalProgress(p){localStorage.setItem("akademia_iod_progress",JSON.stringify(p));}
+function progressRows(p){
+  return [...(p.lessons||[]).map(x=>({...x,item_type:"lesson",completed:true,score:null})),
+          ...(p.scores||[]).map(x=>({...x,item_type:"test",completed:true}))];
+}
+function rowsToProgress(rows){return {lessons:rows.filter(x=>x.item_type==="lesson"),scores:rows.filter(x=>x.item_type==="test")};}
+function mergeProgress(local,remote){
+  const map=new Map();
+  for(const x of [...progressRows(local),...(remote||[])]){
+    const key=x.item_type+"|"+x.item_id, old=map.get(key);
+    if(!old||Date.parse(x.updated_at||0)>=Date.parse(old.updated_at||0))map.set(key,x);
+  }
+  return rowsToProgress([...map.values()]);
+}
+let syncStatus="Synchronizacja nie została jeszcze wykonana.";
+async function syncProgress(){
+  if(!user)return readLocalProgress();
+  const local=readLocalProgress();
+  const {data:remote,error}=await sb.from("user_progress").select("user_id,item_type,item_id,completed,score,updated_at").eq("user_id",user.id);
+  if(error)throw error;
+  const merged=mergeProgress(local,remote||[]);
+  const rows=progressRows(merged).map(x=>({user_id:user.id,item_type:x.item_type,item_id:x.item_id,completed:true,score:x.item_type==="test"?x.score:null,updated_at:x.updated_at||new Date().toISOString()}));
+  if(rows.length){
+    const result=await sb.from("user_progress").upsert(rows,{onConflict:"user_id,item_type,item_id"});
+    if(result.error)throw result.error;
+  }
+  writeLocalProgress(merged);
+  syncStatus="Postępy zsynchronizowane z kontem.";
+  return merged;
 }
 async function getProgress(){
-  const p = readLocalProgress();
-  return {lessons:p.lessons || [], scores:p.scores || []};
+  try{return await syncProgress();}
+  catch(e){syncStatus="Błąd synchronizacji: "+(e.message||e);return readLocalProgress();}
 }
 async function saveProgress(type,id,extra={}){
-  const p = readLocalProgress();
-  const list = type==="lesson" ? p.lessons : p.scores;
-  const row = {item_id:id, item_type:type, completed:true, score:extra.score??null, updated_at:new Date().toISOString()};
-  const idx = list.findIndex(x=>x.item_id===id);
-  if(idx>=0) list[idx]=row; else list.push(row);
-  if(type==="lesson") p.lessons=list; else p.scores=list;
-  localStorage.setItem("akademia_iod_progress",JSON.stringify(p));
+  const p=readLocalProgress(),list=type==="lesson"?p.lessons:p.scores;
+  const row={item_id:id,item_type:type,completed:true,score:extra.score??null,updated_at:new Date().toISOString()};
+  const i=list.findIndex(x=>x.item_id===id);
+  if(i>=0)list[i]=row;else list.push(row);
+  if(type==="lesson")p.lessons=list;else p.scores=list;
+  writeLocalProgress(p);
+  if(user){
+    const result=await sb.from("user_progress").upsert({user_id:user.id,item_type:type,item_id:id,completed:true,score:type==="test"?(extra.score??null):null,updated_at:row.updated_at},{onConflict:"user_id,item_type,item_id"});
+    if(result.error){syncStatus="Zapis lokalny wykonany, błąd synchronizacji: "+result.error.message;return false;}
+    syncStatus="Postęp zapisany i zsynchronizowany.";
+  }
+  return true;
 }
 async function render(){if(!user)return;let p=await getProgress();let done=p.lessons.length,total=courses.reduce((a,c)=>a+c.lessons.length,0),pct=Math.round(done/total*100);let c=document.getElementById("content");
-if(page==="dashboard"){c.innerHTML=`<div class="hero"><h1>Witaj w Akademii IOD</h1><p>Systematyczna nauka prawa ochrony danych i praktyki inspektora.</p></div><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Ukończenie programu</span></div><div class="stat"><b>${done}/${total}</b><span class="muted small">Ukończone lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Zapisane testy</span></div><div class="stat"><b>60 min</b><span class="muted small">Dzienny cel nauki</span></div></div><div class="panel"><div class="section-title"><h2>Kontynuuj naukę</h2><button onclick="go('courses')">Otwórz program</button></div><div class="progress"><span style="width:${pct}%"></span></div><p class="muted small">${done} z ${total} lekcji zaliczonych.</p></div><div class="panel"><h2>Twoja ścieżka</h2><div class="grid">${courses.map((x,i)=>`<div class="card"><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p class="muted small">${esc(x.desc)}</p></div>`).join("")}</div></div>`}
+if(page==="dashboard"){c.innerHTML=`<div class="hero"><h1>Witaj w Akademii IOD</h1><p>Systematyczna nauka prawa ochrony danych i praktyki inspektora.</p></div><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Ukończenie programu</span></div><div class="stat"><b>${done}/${total}</b><span class="muted small">Ukończone lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Zapisane testy</span></div><div class="stat"><b>60 min</b><span class="muted small">Dzienny cel nauki</span></div></div><div class="panel"><div class="section-title"><h2>Kontynuuj naukę</h2><button onclick="go('courses')">Otwórz program</button></div><div class="progress"><span style="width:${pct}%"></span></div><p class="muted small">${done} z ${total} lekcji zaliczonych.</p><p class="small muted">${esc(syncStatus)}</p></div><div class="panel"><h2>Twoja ścieżka</h2><div class="grid">${courses.map((x,i)=>`<div class="card"><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p class="muted small">${esc(x.desc)}</p></div>`).join("")}</div></div>`}
 if(page==="courses"){c.innerHTML=`<div class="panel"><h2>Program nauki</h2><p class="muted">Każda lekcja zawiera materiał, podstawę prawną i przycisk zaliczenia. Postęp jest zapisywany lokalnie w tej przeglądarce.</p>${courses.map((x,i)=>`<div class="lesson"><div class="row"><div><span class="tag">ETAP ${i+1}</span><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p></div><b>${x.lessons.filter((l,j)=>p.lessons.some(z=>z.item_id===`c${i}l${j}`)).length}/${x.lessons.length}</b></div>${x.lessons.map((l,j)=>{let id=`c${i}l${j}`,is=p.lessons.some(z=>z.item_id===id);return `<div class="row" style="padding:9px 0;border-top:1px solid var(--line)"><div><b>${esc(l[0])}</b><div class="small muted">${is?"Ukończono":"Do nauki"}</div></div><button class="${is?"secondary":""}" onclick="openLesson(${i},${j})">${is?"Otwórz ponownie":"Rozpocznij"}</button></div>`}).join("")}</div>`).join("")}</div>`}
 if(page==="tests"){c.innerHTML=`<div class="panel"><h2>Testy wiedzy</h2><p class="muted">Wybierz test. Wynik zapisze się na Twoim koncie.</p>${tests.map((t,i)=>`<div class="lesson row"><div><h3>${esc(t.title)}</h3><p>${t.questions.length} pytań • jednokrotny wybór</p></div><button onclick="runTest(${i})">Rozwiąż test</button></div>`).join("")}</div>`}
 if(page==="cases"){c.innerHTML=`<div class="panel"><h2>Kazusy praktyczne</h2><p class="muted">Przypadki z administracji publicznej i przedsiębiorstw. Analizuj fakty, przepisy, ryzyko i zalecenia IOD.</p>${cases.map((x,i)=>`<div class="lesson"><h3>${esc(x.title)}</h3><p>${esc(x.desc)}</p><button onclick="openCase(${i})">Analizuj kazus</button></div>`).join("")}</div>`}
 if(page==="library"){c.innerHTML=`<div class="panel"><h2>Baza wiedzy – mapa przepisów</h2><div class="grid">${[["Art. 4","Definicje"],["Art. 5","Zasady przetwarzania"],["Art. 6","Podstawy prawne"],["Art. 9–10","Szczególne kategorie i dane o wyrokach"],["Art. 13–14","Obowiązek informacyjny"],["Art. 15–22","Prawa osób"],["Art. 24–25","Odpowiedzialność i privacy by design"],["Art. 28","Podmiot przetwarzający"],["Art. 30","Rejestry"],["Art. 32","Bezpieczeństwo"],["Art. 33–34","Naruszenia"],["Art. 35","DPIA"],["Art. 37–39","IOD"]].map(x=>`<div class="card"><span class="tag">${x[0]}</span><h3>${x[1]}</h3></div>`).join("")}</div><p class="muted small">Podstawą nauki jest aktualny tekst RODO i polskich przepisów. Przed wykorzystaniem zawodowym weryfikuj aktualne brzmienie aktów prawnych.</p></div>`}
-if(page==="progress"){let testsHtml=p.scores.map(x=>`<div class="row lesson"><span>${esc(x.item_id)}</span><b>${x.score??"—"}%</b></div>`).join("");c.innerHTML=`<div class="panel"><h2>Mój postęp</h2><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Program</span></div><div class="stat"><b>${done}</b><span class="muted small">Lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Testy</span></div><div class="stat"><b>${total-done}</b><span class="muted small">Pozostałe lekcje</span></div></div><div class="progress"><span style="width:${pct}%"></span></div><h3 style="margin-top:22px">Zaliczone lekcje</h3>${p.lessons.map(x=>`<div class="lesson">${esc(x.item_id)} <span class="success">✓ Ukończono</span></div>`).join("")||'<p class="muted">Nie zaliczono jeszcze żadnej lekcji.</p>'}<h3>Wyniki testów</h3>${testsHtml||'<p class="muted">Brak zapisanych wyników.</p>'}</div>`}
+if(page==="progress"){let testsHtml=p.scores.map(x=>`<div class="row lesson"><span>${esc(x.item_id)}</span><b>${x.score??"—"}%</b></div>`).join("");c.innerHTML=`<div class="panel"><h2>Mój postęp</h2><div class="stats"><div class="stat"><b>${pct}%</b><span class="muted small">Program</span></div><div class="stat"><b>${done}</b><span class="muted small">Lekcje</span></div><div class="stat"><b>${p.scores.length}</b><span class="muted small">Testy</span></div><div class="stat"><b>${total-done}</b><span class="muted small">Pozostałe lekcje</span></div></div><div class="progress"><span style="width:${pct}%"></span></div><h3 style="margin-top:22px">Zaliczone lekcje</h3>${p.lessons.map(x=>`<div class="lesson">${esc(x.item_id)} <span class="success">✓ Ukończono</span></div>`).join("")||'<p class="muted">Nie zaliczono jeszcze żadnej lekcji.</p>'}<h3>Wyniki testów</h3><p class="small muted">${esc(syncStatus)}</p>${testsHtml||'<p class="muted">Brak zapisanych wyników.</p>'}</div>`}
 }
 window.go=async p=>{page=p;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===p));await render()};
 window.openLesson=async(i,j)=>{let l=courses[i].lessons[j],id=`c${i}l${j}`;let c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('courses')">← Program nauki</button><span class="tag">ETAP ${i+1} • LEKCJA ${j+1}</span><h2>${esc(l[0])}</h2><p style="white-space:pre-line">${esc(l[1])}</p><div class="feedback"><b>Do zapamiętania</b><p>Umiejętność zastosowania przepisu w praktyce jest ważniejsza niż samo zapamiętanie numeru artykułu.</p></div><button style="margin-top:16px" onclick="completeLesson('${id}')">Oznacz jako ukończoną</button></div>`};
 window.completeLesson=async id=>{await saveProgress("lesson",id);await go("courses")};
 window.runTest=async i=>{let t=tests[i],answers={};let c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('tests')">← Testy</button><h2>${esc(t.title)}</h2><form id="quiz">${t.questions.map((q,j)=>`<div class="lesson"><b>${j+1}. ${esc(q[0])}</b>${q[1].map((a,k)=>`<label class="answer"><input type="radio" name="q${j}" value="${k}"> ${esc(a)}</label>`).join("")}</div>`).join("")}<button type="submit">Zakończ i sprawdź</button></form></div>`;document.getElementById("quiz").onsubmit=async e=>{e.preventDefault();let score=0,details=t.questions.map((q,j)=>{let v=Number(new FormData(e.target).get("q"+j));let ok=v===q[2];if(ok)score++;return `<div class="lesson"><b>${j+1}. ${ok?"Poprawnie":"Niepoprawnie"}</b><p>${esc(q[3])}</p></div>`});let pct=Math.round(score/t.questions.length*100);await saveProgress("test","test"+i,{score:pct});c.innerHTML=`<div class="panel"><h2>Wynik: ${score}/${t.questions.length} (${pct}%)</h2>${details.join("")}<button onclick="go('tests')">Wróć do testów</button></div>`}}
-window.openCase=i=>{let x=cases[i],c=document.getElementById("content");c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('cases')">← Kazusy</button><h2>${esc(x.title)}</h2><p>${esc(x.desc)}</p><h3>Przeanalizuj</h3><ol>${x.tasks.map(t=>`<li style="margin:10px 0">${esc(t)}</li>`).join("")}</ol><label><b>Twoja analiza</b></label><textarea id="caseAnswer" class="field" rows="7" placeholder="Opisz kwalifikację prawną, działania administratora i rolę IOD..."></textarea><details><summary>Modelowe omówienie</summary><p>${esc(x.guide)}</p></details><button onclick="saveCase(${i})">Zapisz analizę lokalnie</button><p class="small muted">Analiza kazusu w tej wersji MVP jest zapisywana w przeglądarce na tym urządzeniu.</p></div>`};
-window.saveCase=i=>{localStorage.setItem("iod_case_"+i,document.getElementById("caseAnswer").value);alert("Analiza zapisana w tej przeglądarce.")};
+window.openCase=async i=>{let x=cases[i],c=document.getElementById("content"),saved=localStorage.getItem("iod_case_"+i)||"";if(user){try{let r=await sb.from("case_notes").select("answer").eq("user_id",user.id).eq("case_id",String(i)).maybeSingle();if(!r.error&&r.data)saved=r.data.answer;}catch(e){}}c.innerHTML=`<div class="panel"><button class="secondary" onclick="go('cases')">← Kazusy</button><h2>${esc(x.title)}</h2><p>${esc(x.desc)}</p><h3>Przeanalizuj</h3><ol>${x.tasks.map(t=>`<li style="margin:10px 0">${esc(t)}</li>`).join("")}</ol><label><b>Twoja analiza</b></label><textarea id="caseAnswer" class="field" rows="7" placeholder="Opisz kwalifikację prawną, działania administratora i rolę IOD...">${esc(saved)}</textarea><details><summary>Modelowe omówienie</summary><p>${esc(x.guide)}</p></details><button onclick="saveCase(${i})">Zapisz analizę lokalnie</button><p class="small muted">Analiza kazusu w tej wersji MVP jest zapisywana w przeglądarce na tym urządzeniu.</p></div>`};
+window.saveCase=async i=>{const answer=document.getElementById("caseAnswer").value;localStorage.setItem("iod_case_"+i,answer);if(user){const r=await sb.from("case_notes").upsert({user_id:user.id,case_id:String(i),answer,updated_at:new Date().toISOString()},{onConflict:"user_id,case_id"});if(r.error){alert("Zapis lokalny wykonany, ale synchronizacja nie powiodła się: "+r.error.message);return;}}alert("Analiza kazusu zapisana i zsynchronizowana.")};
 async function init(){if(!configured){document.getElementById("setupNotice").textContent="Aplikacja wymaga konfiguracji Supabase. Otwórz README i wykonaj kroki wdrożenia.";document.getElementById("loginBtn").disabled=true;document.getElementById("signupBtn").disabled=true;return}
 sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
 document.getElementById("setupNotice").classList.add("hidden");
